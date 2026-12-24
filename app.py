@@ -6,13 +6,13 @@ from datetime import datetime
 import re
 
 st.set_page_config(page_title='Hawks Analytics Lab',page_icon='🏀',layout='wide')
-st.markdown('''<style>:root{color-scheme:dark}.stApp,[data-testid="stHeader"]{background:#111218;color:#f5f5f5} [data-testid="stMetric"]{background:#20222b;border:1px solid #393b44;border-radius:12px;padding:12px} h1,h2,h3,p,label,[data-testid="stMetricValue"],[data-testid="stMetricLabel"]{color:#f5f5f5!important} h1{border-bottom:3px solid #e03a3e;padding-bottom:12px}</style>''',unsafe_allow_html=True)
+st.markdown("""<style>[data-testid="stMetric"]{border:1px solid #8885;border-radius:12px;padding:12px} h1{border-bottom:3px solid #e03a3e;padding-bottom:12px}</style>""",unsafe_allow_html=True)
 st.title('🏀 Hawks Analytics Lab')
-st.caption('V2 • Atlanta basketball intelligence • Actual data only')
+st.caption('V3 • Atlanta basketball intelligence • Actual data only')
 BASE='https://site.api.espn.com/apis/site/v2/sports/basketball/nba'
 @st.cache_data(ttl=1800,show_spinner=False)
 def get(path,params):
-    r=requests.get(BASE+path,params=params,timeout=(5,12),headers={'Accept':'application/json','User-Agent':'HawksAnalyticsLab/2.0'}); r.raise_for_status(); return r.json()
+    r=requests.get(BASE+path,params=params,timeout=(5,12),headers={'Accept':'application/json','User-Agent':'HawksAnalyticsLab/3.0'}); r.raise_for_status(); return r.json()
 def num(v):
     try:return float(v)
     except (ValueError,TypeError):return None
@@ -42,7 +42,7 @@ def player_rows(s):
             for a in group.get('athletes',[]):
                 if a.get('didNotPlay') or not a.get('stats'):continue
                 d=dict(zip(labels,a['stats'])); r={'Player':a['athlete']['displayName']}
-                for k in ['PTS','REB','AST','STL','BLK','TO','OREB','DREB','MIN','+/-']:
+                for k in ['PTS','REB','AST','STL','BLK','TO','OREB','DREB','MIN','+/-','PF']:
                     val=d.get(k); r[k]=num(val.split(':')[0])+num(val.split(':')[1])/60 if k=='MIN' and isinstance(val,str) and ':' in val else num(val)
                 for k,m,n in [('FG','FGM','FGA'),('3PT','3PM','3PA'),('FT','FTM','FTA')]:
                     match=re.fullmatch(r'(\d+)-(\d+)',str(d.get(k,'')));r[m],r[n]=tuple(map(int,match.groups())) if match else (None,None)
@@ -50,19 +50,15 @@ def player_rows(s):
     return out
 now=datetime.now(); default=now.year+1 if now.month>=9 else now.year
 season=st.selectbox('Season ending',[default-i for i in range(5)],format_func=lambda x:f'{x-1}–{str(x)[-2:]}')
-page=st.radio('Explore',['Team','Players','Games','Scouting','Official advanced'],horizontal=True)
+page=st.radio('Explore',['Team','Players','Impact lab','Trends','Games','Scouting','Ratings sources'],horizontal=True)
 if st.button('Refresh data'):st.cache_data.clear()
-if page=='Official advanced':
-    st.caption('Optional NBA Stats connection. A timeout here does not affect other tabs.')
-    kind=st.selectbox('Report',['League team ratings','Five-man lineups','On/off splits','League player ratings'])
-    if st.button('Load official NBA Stats'):
-        try:
-            from nba_api.stats.endpoints import leaguedashteamstats,leaguedashlineups,teamplayeronoffsummary,leaguedashplayerstats
-            kw=dict(season=f'{season-1}-{str(season)[-2:]}',season_type_all_star='Regular Season',measure_type_detailed_defense='Advanced',timeout=10)
-            f={'League team ratings':lambda:leaguedashteamstats.LeagueDashTeamStats(**kw),'Five-man lineups':lambda:leaguedashlineups.LeagueDashLineups(team_id_nullable=1610612737,**kw),'On/off splits':lambda:teamplayeronoffsummary.TeamPlayerOnOffSummary(team_id=1610612737,**kw),'League player ratings':lambda:leaguedashplayerstats.LeagueDashPlayerStats(**kw)}[kind]()
-            for df in f.get_data_frames():st.dataframe(df,hide_index=True)
-        except Exception as e:st.warning('Official NBA Stats unavailable. Other tabs remain usable.');st.caption(str(e))
-    st.markdown('[NBA Stats](https://www.nba.com/stats) · [PBP Stats](https://www.pbpstats.com/) · [Dunks & Threes](https://dunksandthrees.com/)');st.stop()
+if page=='Ratings sources':
+    st.subheader('Independent impact models')
+    st.info('These ratings are not imported or estimated by this app. Open the original providers for their actual values.')
+    st.markdown('[BPM, OBPM, DBPM, VORP and Win Shares — Basketball Reference](https://www.basketball-reference.com/teams/ATL/)')
+    st.markdown('[EPM — Dunks & Threes](https://dunksandthrees.com/epm) · [LEBRON — BBall Index](https://www.bball-index.com/) · [DARKO](https://darko.app/)')
+    st.markdown('[Lineups and on/off — PBP Stats](https://www.pbpstats.com/) · [Official NBA advanced stats](https://www.nba.com/stats)')
+    st.stop()
 try:
     schedule=get('/teams/atl/schedule',{'season':season,'seasontype':2})
     events=schedule.get('events',[])
@@ -73,7 +69,7 @@ upcoming=[e for e in events if e.get('competitions') and not e['competitions'][0
 if page=='Scouting':
     st.subheader('Upcoming opponents');st.dataframe(pd.DataFrame([{'Date':e['date'][:10],'Matchup':e.get('name','')} for e in upcoming[:10]]),hide_index=True);st.markdown('[Opponent team ratings and league comparisons](https://www.nba.com/stats/teams/advanced)');st.caption('Opponent efficiency comparison requires a separate verified league-wide feed.');st.stop()
 if not finished:st.info('No completed regular-season games returned for this season.');st.stop()
-n=st.selectbox('Game sample',[5,10,20,len(finished)] if len(finished) not in [5,10,20] else [5,10,20],index=1,format_func=lambda x:f'Last {x} games' if x!=len(finished) else f'Full available season ({x})'); selected=finished[-n:]
+options=sorted(set([min(x,len(finished)) for x in [5,10,20,len(finished)]])); n=st.selectbox('Game sample',options,index=min(1,len(options)-1),format_func=lambda x:f'Last {x} games' if x!=len(finished) else f'Full available season ({x})'); selected=finished[-n:]
 def safe(e):
     try:return summary(e['id'])
     except Exception:return None
@@ -84,14 +80,56 @@ for e,s in zip(selected,details):
     try:rows.append(parse_game(e,s))
     except (KeyError,ValueError,TypeError,StopIteration):continue
     if s:
-        try:players.extend(player_rows(s))
+        try:players.extend(dict(r, Date=e['date'][:10], Game=str(e['id']), Result=rows[-1]['Result'] if rows and rows[-1]['Date']==e['date'][:10] else None) for r in player_rows(s))
         except (KeyError,ValueError,TypeError):pass
 d=pd.DataFrame(rows)
 if d.empty:st.warning('No usable game results returned.');st.stop()
 st.caption(f'ESPN • {len(d)} usable game results • {sum(s is not None for s in details)} of {len(selected)} box scores retrieved • dates UTC')
-if page=='Players':
+if page in ['Players','Impact lab','Trends']:
     if not players:st.warning('Player box scores unavailable.');st.stop()
-    p=pd.DataFrame(players); g=p.groupby('Player'); totals=g.sum(numeric_only=True,min_count=1); counts=g.size(); out=totals[['MIN','PTS','REB','AST','STL','BLK','TO']].div(counts,axis=0);out['GP']=counts;out['TS%']=100*totals.PTS/(2*(totals.FGA+.44*totals.FTA)).replace(0,float('nan'));out['eFG%']=100*(totals.FGM+.5*totals['3PM'])/totals.FGA.replace(0,float('nan'));out['AST/TO']=totals.AST/totals.TO.replace(0,float('nan'));st.dataframe(out.sort_values('PTS',ascending=False).round(2),use_container_width=True);st.caption('Per-game averages; TS% and eFG% are weighted by attempts. Missing values are not zero.');st.stop()
+    p=pd.DataFrame(players).drop_duplicates(['Player','Game']); p=p[p.MIN>0].copy()
+    if p.empty:st.info('No player minutes available.');st.stop()
+    p['Game Score']=p.PTS+.4*p.FGM-.7*p.FGA-.4*(p.FTA-p.FTM)+.7*p.OREB+.3*p.DREB+p.STL+.7*p.AST+.7*p.BLK-.4*p.PF-p.TO
+    p['TS%']=100*p.PTS/(2*(p.FGA+.44*p.FTA)).replace(0,float('nan'))
+    g=p.groupby('Player'); totals=g.sum(numeric_only=True,min_count=1); counts=g.size()
+    out=totals[['MIN','PTS','REB','AST','STL','BLK','TO']].div(counts,axis=0);out['GP']=counts
+    out['TS%']=100*totals.PTS/(2*(totals.FGA+.44*totals.FTA)).replace(0,float('nan'))
+    out['eFG%']=100*(totals.FGM+.5*totals['3PM'])/totals.FGA.replace(0,float('nan'))
+    out['AST/TO']=totals.AST/totals.TO.replace(0,float('nan'))
+    out['3P%']=100*totals['3PM']/totals['3PA'].replace(0,float('nan'))
+    out['3PA rate']=100*totals['3PA']/totals.FGA.replace(0,float('nan'))
+    out['FT rate']=100*totals.FTA/totals.FGA.replace(0,float('nan'))
+    for k in ['PTS','REB','AST','STL','BLK','TO']:out[k+'/36']=36*totals[k]/totals.MIN.replace(0,float('nan'))
+    out['Game Score']=g['Game Score'].mean();out['GS volatility']=g['Game Score'].std();out['Avg +/-']=g['+/-'].mean()
+    out['Scoring share %']=100*totals.PTS/d.PTS.sum() if len(details)==sum(x is not None for x in details) else float('nan')
+    minimum=st.slider('Minimum minutes per game',0,35,10); eligible=out[out.MIN>=minimum]
+    if eligible.empty:st.info('No players meet this filter.');st.stop()
+    if page=='Players':
+        order=st.selectbox('Sort by',list(eligible.columns),index=1);st.dataframe(eligible.sort_values(order,ascending=False).round(2),use_container_width=True)
+        st.caption('Per-game averages unless labeled otherwise. Shooting rates use total attempts; per-36 uses total minutes. Scoring share is share of selected team points, not usage.')
+    elif page=='Impact lab':
+        st.subheader('Production and efficiency')
+        st.caption('Game Score is a box-score production measure, not BPM, EPM, LEBRON or causal impact. Raw plus/minus is not on/off.')
+        cols=['GP','MIN','Game Score','GS volatility','Avg +/-','TS%','PTS/36','AST/36','Scoring share %']
+        st.dataframe(eligible[cols].sort_values('Game Score',ascending=False).round(2))
+        chart=eligible.reset_index().dropna(subset=['TS%','PTS/36']);
+        if not chart.empty:st.scatter_chart(chart,x='PTS/36',y='TS%',color='Player')
+        st.caption('Efficiency vs scoring volume. Lower Game Score volatility means less game-to-game variation, not necessarily better performance.')
+        st.subheader('Wins versus losses')
+        splits=p[p.Player.isin(eligible.index)].pivot_table(index='Player',columns='Result',values='Game Score',aggfunc='mean'); sample=p[p.Player.isin(eligible.index)].groupby(['Player','Result']).size().unstack()
+        st.dataframe(splits.round(2));st.caption('Game Score averages by result; sample counts below. Differences are descriptive, not causal.');st.dataframe(sample)
+    else:
+        player=st.selectbox('Player',eligible.index.tolist()); q=p[p.Player==player].sort_values('Date').copy(); metric=st.selectbox('Trend metric',['Game Score','PTS','TS%','REB','AST','+/-','MIN']); q['Rolling 5']=q[metric].rolling(5,min_periods=3).mean()
+        if metric=='TS%':q['Rolling 5']=100*q.PTS.rolling(5,min_periods=3).sum()/(2*(q.FGA.rolling(5,min_periods=3).sum()+.44*q.FTA.rolling(5,min_periods=3).sum())).replace(0,float('nan'))
+        st.line_chart(q.set_index('Date')[[metric,'Rolling 5']]);st.caption('Rolling window uses player appearances, not team games. At least three valid appearances required.')
+        if len(q)>=10:
+            recent=q.tail(5); prior=q.iloc[:-5]; a=recent[metric].mean();b=prior[metric].mean()
+            if metric=='TS%':
+                def ts(x):return 100*x.PTS.sum()/(2*(x.FGA.sum()+.44*x.FTA.sum())) if x.FGA.sum()+.44*x.FTA.sum()>0 else float('nan')
+                a,b=ts(recent),ts(prior)
+            st.metric('Last 5 vs earlier selected games',f'{a:.2f}',f'{a-b:+.2f}');st.caption(f'Earlier comparison: {len(prior)} appearances; descriptive only.')
+        st.dataframe(q[['Date','Result','MIN','PTS','REB','AST','TS%','Game Score','+/-']].iloc[::-1].round(2),hide_index=True)
+    st.stop()
 if page=='Team':
     a,b=st.columns(2);a.metric('Record',f"{(d.Result=='W').sum()}–{(d.Result=='L').sum()}");b.metric('Avg margin',f'{d.Margin.mean():+.1f}')
     if 'Poss' in d:
@@ -105,6 +143,12 @@ if page=='Team':
             for k,val in factors.items():
                 if val is not None:st.metric(k,f'{100*val:.1f}%')
             st.caption(f'Calculated from {len(v)} complete box scores; free throw rate uses attempts.')
+    if d.OPP.sum()>0:
+        expected=d.PTS.sum()**14/(d.PTS.sum()**14+d.OPP.sum()**14);st.metric('Expected win %',f'{100*expected:.1f}%');st.caption('Pythagorean estimate, exponent 14; not a forecast.')
+    if 'Poss' in d:
+        v=d.dropna(subset=['Poss']).copy();v=v[v.Poss>0]
+        if not v.empty:
+            rolling=v[['PTS','OPP','Poss']].rolling(5,min_periods=3).sum();v['Net rating']=100*(rolling.PTS-rolling.OPP)/rolling.Poss;st.subheader('Rolling 5-game estimated net rating');st.line_chart(v.set_index('Date')['Net rating']);st.caption('Uses games with complete possession data.')
     st.subheader('Rolling 5-game scoring margin');st.line_chart(d.set_index('Date').Margin.rolling(5,min_periods=1).mean())
 st.subheader('Game results');st.dataframe(d[['Date','Opponent','Venue','Result','PTS','OPP','Margin']].iloc[::-1],hide_index=True,use_container_width=True)
 st.caption('No fabricated or substituted statistics. ESPN endpoints are unofficial and availability may vary.')
